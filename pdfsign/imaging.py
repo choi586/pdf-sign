@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import io
 
-from PIL import Image, ImageChops, ImageOps
+from PIL import Image, ImageChops, ImageMath, ImageOps
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
+
+
+INK_NONE, INK_FULL = 12, 28  # 종이보다 이만큼 어두우면: 여기까지 종이 / 여기부터 획
 
 
 def load_image(path: str) -> Image.Image:
@@ -24,7 +27,8 @@ def _min_channel(img: Image.Image) -> Image.Image:
 def remove_white_background(img: Image.Image) -> Image.Image:
     """흰색(또는 흰색에 가까운 종이색) 배경을 투명하게 만든다.
 
-    서명 색(검정·파랑·빨강)은 그대로 두고 알파만 계산한다.
+    흰 종이 위에 다시 놓았을 때 원본과 같은 진하기로 보이게 한다. 반투명하게 만든 만큼
+    색을 진하게 되돌리지 않으면 연한 획과 가장자리가 두 번 옅어져 흐려 보인다.
     종이 밝기는 이미지에서 추정하므로 약간 누런/회색 종이도 처리한다.
     """
     img = img.convert("RGBA")
@@ -39,23 +43,39 @@ def remove_white_background(img: Image.Image) -> Image.Image:
             paper = v
             break
     paper = max(paper, 120)
-    t_clear = paper - 24   # 이보다 밝으면 완전 투명
-    t_solid = paper - 96   # 이보다 어두우면 완전 불투명
-    span = max(t_clear - t_solid, 1)
-    lut = []
-    for v in range(256):
-        if v >= t_clear:
-            lut.append(0)
-        elif v <= t_solid:
-            lut.append(255)
-        else:
-            lut.append(round(255 * (t_clear - v) / span))
-    alpha = m.point(lut)
+
+    # 채널별로 종이보다 얼마나 어두운지(0=종이, 255=검정)
+    to_dark = [max(0, min(255, round(255 - v * 255 / paper))) for v in range(256)]
+    dark = m.point(to_dark)
+    dhist = dark.histogram()
+    ink = sum(dhist[INK_FULL:])
+    # 획의 진한 쪽을 완전 불투명으로 본다
+    acc, solid = 0, 255
+    for v in range(255, INK_FULL - 1, -1):
+        acc += dhist[v]
+        if ink and acc >= ink * 0.3:
+            solid = v
+            break
+    solid = max(solid, 96)
+
+    # 종이 결·얼룩은 지우고, 그보다 진하면 원본의 진하기를 그대로 쓴다
+    def keep(v: int) -> float:
+        return min(max((v - INK_NONE) / (INK_FULL - INK_NONE), 0.0), 1.0)
+
+    alpha = dark.point([min(round(v * keep(v) * 255 / solid), 255) for v in range(256)])
+    opaque = dark.point([255 if v >= solid else 0 for v in range(256)])
+    channels = []
+    for ch in img.convert("RGB").split():
+        # 반투명해진 만큼 색을 진하게: 흰 종이 위에서 다시 원본 색이 된다
+        strong = ImageMath.lambda_eval(
+            lambda a: a["convert"](255 - a["c"] * solid / a["max"](a["d"], 1), "L"),
+            c=ch.point(to_dark), d=dark,
+        )
+        strong.paste(ch, mask=opaque)
+        channels.append(strong)
     # 원래 투명했던 부분은 유지
     alpha = ImageChops.darker(alpha, img.getchannel("A"))
-    out = img.copy()
-    out.putalpha(alpha)
-    return out
+    return Image.merge("RGBA", (*channels, alpha))
 
 
 def content_bbox(img: Image.Image, threshold: int = 12) -> tuple[int, int, int, int] | None:

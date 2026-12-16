@@ -455,3 +455,26 @@ def test_scrollbars_stay_visible(win, tmp_path, qapp):
     win.target.fit_width()
     qapp.processEvents()
     assert not win.target.horizontalScrollBar().isVisible()
+
+
+def test_brush_varies_with_speed(qapp):
+    """천천히 그은 획이 빠르게 그은 획보다 굵고, 끝은 가늘게 빠지며, 점도 찍힌다."""
+    from PySide6.QtGui import QColor
+    from pdfsign.brush import Stroke
+
+    def line(step):
+        s = Stroke(QPointF(0, 50), 0, QColor("#111111"), 3.5)
+        n = int(400 / step)
+        for i in range(1, n):
+            s.add(QPointF(i * step, 50), i * 8)
+        s.finish(QPointF(400, 50), n * 8)
+        return s._samples()
+
+    slow, fast = line(2), line(25)
+    mid = lambda sm: sm[len(sm) // 2][2]
+    assert mid(slow) > mid(fast) * 1.5
+    assert fast[-1][2] < mid(fast) * 0.5
+    assert fast[-1][0] == pytest.approx(400)  # 손을 뗀 자리까지 이어진다
+    dot = Stroke(QPointF(10, 10), 0, QColor("#111111"), 3.5)
+    dot.finish(QPointF(10, 10), 5)
+    assert len(dot._samples()) == 1

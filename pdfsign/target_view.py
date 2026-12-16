@@ -17,6 +17,15 @@ HANDLE_PX = 10.0
 MIN_SIZE_PT = 6.0
 
 
+def shrink_pixmap(pm: QPixmap, w_px: float, h_px: float) -> QPixmap:
+    """크게 줄여 보일 때 획이 끊기거나 옅어지지 않도록 미리 곱게 줄인다."""
+    w, h = max(round(w_px), 1), max(round(h_px), 1)
+    if pm.width() <= w or pm.height() <= h:
+        return pm
+    return pm.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio,
+                     Qt.TransformationMode.SmoothTransformation)
+
+
 @dataclass
 class Pending:
     """삽입 대기 중인 서명."""
@@ -41,6 +50,7 @@ class SignatureItem(QGraphicsItem):
         self.view = view
         self.png = png
         self.pixmap = pixmap
+        self._shown: tuple[tuple[int, int], QPixmap] | None = None  # 화면 크기로 줄여 둔 것
         self.w, self.h = w, h
         self.setFlags(
             QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
@@ -84,7 +94,13 @@ class SignatureItem(QGraphicsItem):
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        painter.drawPixmap(self.body(), self.pixmap, QRectF(self.pixmap.rect()))
+        dpr = painter.device().devicePixelRatioF() if painter.device() else 1.0
+        k = abs(painter.worldTransform().m11()) * dpr
+        key = (round(self.w * k), round(self.h * k))
+        if self._shown is None or self._shown[0] != key:
+            self._shown = (key, shrink_pixmap(self.pixmap, *key))
+        pm = self._shown[1]
+        painter.drawPixmap(self.body(), pm, QRectF(pm.rect()))
         if self.isSelected():
             pen = QPen(QColor("#1a73e8"), 1.5, Qt.PenStyle.DashLine)
             pen.setCosmetic(True)
@@ -448,7 +464,9 @@ class TargetView(ZoomView):
         if self._preview is None or self.pending is None:
             return
         w, h = self.pending.size_pt(self.zoom)
-        pm = self.pending.pixmap
+        k = self.zoom * self.devicePixelRatioF()
+        pm = shrink_pixmap(self.pending.pixmap, w * k, h * k)
+        self._preview.setPixmap(pm)
         self._preview.setTransform(QTransform.fromScale(w / pm.width(), h / pm.height()))
 
     def _move_preview(self, scene_pos: QPointF) -> None:

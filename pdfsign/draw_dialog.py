@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from PIL import Image
-from PySide6.QtCore import QPointF, QSize, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QRadioButton, QVBoxLayout, QWidget,
 )
 
+from .brush import Stroke
 from .imaging import trim
 from .qtutil import qimage_to_pil
 
@@ -23,9 +24,8 @@ class SignCanvas(QWidget):
         self.setMinimumSize(QSize(640, 260))
         self.setAttribute(Qt.WidgetAttribute.WA_StaticContents, True)
         self.setCursor(Qt.CursorShape.CrossCursor)
-        self.strokes: list[tuple[QPainterPath, QColor, float]] = []
-        self._current: QPainterPath | None = None
-        self._last = QPointF()
+        self.strokes: list[Stroke] = []
+        self._current: Stroke | None = None
         self.color = QColor(COLORS[0][1])
         self.pen_width = WIDTHS[1][1]
         self.on_change = lambda: None
@@ -48,11 +48,8 @@ class SignCanvas(QWidget):
     def mousePressEvent(self, e) -> None:
         if e.button() != Qt.MouseButton.LeftButton:
             return
-        p = e.position()
-        self._current = QPainterPath(p)
-        self._current.lineTo(p + QPointF(0.01, 0.01))  # 점만 찍어도 보이게
-        self._last = p
-        self.strokes.append((self._current, QColor(self.color), self.pen_width))
+        self._current = Stroke(e.position(), e.timestamp(), self.color, self.pen_width)
+        self.strokes.append(self._current)
         self.update()
         self.on_change()
         e.accept()
@@ -60,17 +57,13 @@ class SignCanvas(QWidget):
     def mouseMoveEvent(self, e) -> None:
         if self._current is None:
             return
-        p = e.position()
-        # 직전 점과의 중간점까지 곡선으로 이어 화면 표시만 부드럽게 한다(획 경로는 그대로)
-        mid = (self._last + p) / 2
-        self._current.quadTo(self._last, mid)
-        self._last = p
+        self._current.add(e.position(), e.timestamp())
         self.update()
         e.accept()
 
     def mouseReleaseEvent(self, e) -> None:
         if self._current is not None:
-            self._current.lineTo(e.position())
+            self._current.finish(e.position(), e.timestamp())
             self._current = None
             self.update()
         e.accept()
@@ -80,11 +73,8 @@ class SignCanvas(QWidget):
 
     def _draw(self, painter: QPainter) -> None:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        for path, color, width in self.strokes:
-            pen = QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
-                       Qt.PenJoinStyle.RoundJoin)
-            painter.setPen(pen)
-            painter.drawPath(path)
+        for stroke in self.strokes:
+            stroke.paint(painter)
 
     def paintEvent(self, e) -> None:
         p = QPainter(self)

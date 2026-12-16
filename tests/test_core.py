@@ -221,3 +221,24 @@ def test_store_persists_and_deletes(tmp_path):
     assert [x.name for x in s.list()] == ["김영희"]
     s.restore(gone)  # 삭제 취소
     assert sorted(x.name for x in s.list()) == ["김영희", "홍길동"]
+
+
+@pytest.mark.parametrize("ink", [(15, 15, 15), (150, 150, 150), (205, 205, 205), (150, 165, 225)])
+def test_remove_background_does_not_fade(ink):
+    """배경을 지운 서명을 흰 종이에 놓으면 연한 획도 원본만큼 진하다."""
+    from PIL import ImageDraw
+
+    big = Image.new("RGB", (1200, 600), (255, 255, 255))
+    ImageDraw.Draw(big).line([(150, 400), (500, 150), (700, 450), (1050, 200)], fill=ink, width=22)
+    img = big.resize((300, 150), Image.Resampling.LANCZOS)  # 가장자리가 부드러운 실제 서명처럼
+    out = imaging.remove_white_background(img)
+    back = Image.new("RGBA", out.size, (255, 255, 255, 255))
+    back.alpha_composite(out)
+
+    def total(im):
+        return sum(255 * 3 - sum(p[:3]) for p in pixels(im.convert("RGB")))
+
+    assert total(back) == pytest.approx(total(img), rel=0.05)  # 종이 얼룩을 지우는 몫만 허용
+    for a, b in zip(pixels(img), pixels(back)):
+        if max(255 - v for v in a) > 30:
+            assert all(abs(x - y) <= 3 for x, y in zip(a, b))
