@@ -18,7 +18,7 @@ from . import APP_NAME, __version__
 from .coords import CSS_PX_TO_PT, trimmed_screen_size
 from .draw_dialog import DrawDialog
 from .imaging import IMAGE_EXTS, load_image, remove_white_background, to_png_bytes, trim
-from .pdfdoc import PdfError, TargetPdf, open_pdf_bytes
+from .pdfdoc import PdfError, TargetPdf, hide_unsigned_fields, open_pdf_bytes
 from .qtutil import pil_to_qpixmap, png_to_qpixmap, qimage_to_pil
 from .sig_list import SignatureListPopup
 from .source_view import SourceView
@@ -532,6 +532,7 @@ class MainWindow(QMainWindow):
                     self._warn(e.message)
                     return False
             self._clear_current()
+            hide_unsigned_fields(doc)
             self.source.load_pdf(doc, name)
         elif ext in IMAGE_EXTS:
             try:

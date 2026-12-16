@@ -55,6 +55,19 @@ def open_pdf_bytes(data: bytes, password: str | None = None) -> pymupdf.Document
     return doc
 
 
+def hide_unsigned_fields(doc: pymupdf.Document) -> None:
+    """화면 표시용 사본에서 비어 있는 전자서명 칸을 숨긴다.
+
+    PyMuPDF는 이런 칸에 원본에 없는 빨간 "SIGN" 꼬리표를 덧그린다.
+    저장에 쓰는 문서에는 부르지 않는다. 맥 "미리보기"로 서명한 PDF에는 AcroForm 없이
+    칸만 들어 있으므로 is_form_pdf 로 거르지 않는다.
+    """
+    for page in doc:
+        for w in page.widgets(types=[pymupdf.PDF_WIDGET_TYPE_SIGNATURE]):
+            if not w.is_signed:
+                doc.xref_set_key(w.xref, "F", "2")  # 2 = 숨김
+
+
 class TargetPdf:
     """오른쪽에 여는 서명 대상 PDF.
 
@@ -69,6 +82,7 @@ class TargetPdf:
         self.base = base
         self.password = password
         self.doc = open_pdf_bytes(base, password)
+        hide_unsigned_fields(self.doc)
         self.disk_sig = _stat_sig(path)
 
     # ---- 열기 -------------------------------------------------------------

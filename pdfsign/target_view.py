@@ -268,9 +268,10 @@ class TargetView(ZoomView):
         if not self.pages:
             return
         widest = max(self.pages, key=lambda p: p.w)
-        vw = max(self.viewport().width() - 2, 50)
         keep = self._current_page
-        self.set_zoom(vw / (widest.w + 2 * PAGE_GAP))  # 가로 스크롤이 생기지 않게 여백 포함
+        for _ in range(2):  # 세로 스크롤바가 생기면 폭이 줄어 한 번 더 맞춘다
+            vw = max(self.viewport().width() - 2, 50)
+            self.set_zoom(vw / (widest.w + 2 * PAGE_GAP))  # 가로 스크롤이 생기지 않게 여백 포함
         self.goto_page(keep)
 
     def goto_page(self, index: int) -> None:

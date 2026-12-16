@@ -400,3 +400,58 @@ def test_screens(win, tmp_path, qapp):
     assert not win.act_save.isEnabled()
     sizes = win.splitter.sizes()
     assert sizes[0] / sum(sizes) == pytest.approx(0.4, abs=0.03)
+
+
+def make_signature_field_pdf(path, acroform=True):
+    """아직 서명하지 않은 전자서명 칸이 하나 있는 PDF."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    xref = doc.get_new_xref()
+    doc.update_object(xref, "<</Type/Annot/Subtype/Widget/FT/Sig/T(sig1)/F 4/Rect[300 500 380 530]>>")
+    doc.xref_set_key(page.xref, "Annots", f"[{xref} 0 R]")
+    if acroform:
+        doc.xref_set_key(doc.pdf_catalog(), "AcroForm", f"<</Fields[{xref} 0 R]/SigFlags 0>>")
+    doc.save(str(path))
+    doc.close()
+    return str(path)
+
+
+@pytest.mark.parametrize("acroform", [True, False])  # False: 맥 "미리보기"로 서명한 PDF
+def test_no_sign_tag_on_screen(win, tmp_path, acroform):
+    """비어 있는 전자서명 칸에 빨간 SIGN 꼬리표가 보이지 않고, 저장해도 칸은 그대로다."""
+    path = make_signature_field_pdf(tmp_path / "sig.pdf", acroform)
+
+    def tag(c):
+        return c[0] > 200 and c[1] < 130 and c[2] < 110
+
+    raw = pymupdf.open(path)
+    assert color_bbox(raw[0], tag) is not None  # 숨기지 않으면 꼬리표가 나온다
+    raw.close()
+    assert win.open_target(path) and win.open_source(path)
+    assert color_bbox(win.target.pdf.doc[0], tag) is None
+    assert color_bbox(win.source.doc[0], tag) is None
+    win.target.pdf.save([])
+    saved = pymupdf.open(path)
+    w = next(saved[0].widgets())
+    assert saved.xref_get_key(w.xref, "F") == ("int", "4")
+    saved.close()
+
+
+def test_scrollbars_stay_visible(win, tmp_path, qapp):
+    """확대해서 넘치면 이동 바가 계속 보이고, 화면 맞춤이면 사라진다."""
+    book = tmp_path / "book.png"
+    make_guestbook(book)
+    assert win.open_source(str(book)) and win.open_target(make_pdf(tmp_path / "t.pdf"))
+    src = win.source
+    bar = src.horizontalScrollBar()
+    src.set_zoom(1.0)
+    QTest.qWait(1500)
+    assert bar.isVisible() and bar.maximum() > bar.minimum()
+    assert not bar.style().styleHint(bar.style().StyleHint.SH_ScrollBar_Transient, None, bar)
+    assert src.viewport().geometry().bottom() < bar.mapTo(src, QPoint(0, 0)).y()
+    src.fit_page()
+    qapp.processEvents()
+    assert not bar.isVisible()
+    win.target.fit_width()
+    qapp.processEvents()
+    assert not win.target.horizontalScrollBar().isVisible()

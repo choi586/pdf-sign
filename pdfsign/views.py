@@ -11,6 +11,17 @@ from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView, QLab
 from .qtutil import render_page
 
 MIN_ZOOM, MAX_ZOOM = 0.05, 16.0
+# 스크롤바 모양을 직접 정하면, 쓰지 않을 때 숨는 맥 기본 스크롤바 대신 항상 보이는 바가 된다
+SCROLLBAR_STYLE = """
+QScrollBar:horizontal { height: 16px; background: #dde2e8; border: none; margin: 0; }
+QScrollBar:vertical { width: 16px; background: #dde2e8; border: none; margin: 0; }
+QScrollBar::handle { background: #8b95a1; border-radius: 5px; margin: 3px; }
+QScrollBar::handle:horizontal { min-width: 40px; }
+QScrollBar::handle:vertical { min-height: 40px; }
+QScrollBar::handle:hover, QScrollBar::handle:pressed { background: #5f6b7a; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: none; }
+"""
 MAX_RENDER_SIDE = 6000  # 한 페이지를 그릴 때 최대 픽셀 변
 
 
@@ -146,9 +157,10 @@ class ZoomView(QGraphicsView):
         r = self.content_rect()
         if r.isEmpty():
             return
-        vw = max(self.viewport().width() - 24, 50)
-        vh = max(self.viewport().height() - 24, 50)
-        self.set_zoom(min(vw / r.width(), vh / r.height()))
+        for _ in range(2):  # 스크롤바가 생기거나 사라지면 남는 크기가 달라져 한 번 더 맞춘다
+            vw = max(self.viewport().width() - 2, 50)
+            vh = max(self.viewport().height() - 2, 50)
+            self.set_zoom(min(vw / (r.width() + 24), vh / (r.height() + 24)))
         self.centerOn(r.center())
 
     def fit_width(self) -> None:
@@ -172,7 +184,7 @@ class ZoomView(QGraphicsView):
     def _set_drop_highlight(self, on: bool) -> None:
         color = "#2b7de9" if on else "#cfd6de"
         width = 3 if on else 1
-        self.setStyleSheet(f"ZoomView {{ border: {width}px solid {color}; }}")
+        self.setStyleSheet(f"ZoomView {{ border: {width}px solid {color}; }}" + SCROLLBAR_STYLE)
 
     @staticmethod
     def _local_files(e) -> list[str]:
