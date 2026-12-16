@@ -10,8 +10,13 @@ from PySide6.QtWidgets import (
 
 from .qtutil import png_to_qpixmap
 from .store import SavedSignature, SignatureStore
+from .views import SCROLLBAR_STYLE
 
 THUMB = QSize(170, 54)
+MIN_LIST_HEIGHT = 120
+MAX_NAME_WIDTH = 180  # 이보다 긴 이름은 … 로 줄인다
+SCROLLBAR_WIDTH = 16
+SCREEN_MARGIN = 12  # 목록과 화면 끝 사이 여백
 
 
 def _thumb(png: bytes) -> QPixmap:
@@ -58,12 +63,13 @@ class SignatureListPopup(QFrame):
         self._rows = QVBoxLayout(self._rows_host)
         self._rows.setContentsMargins(0, 0, 0, 0)
         self._rows.setSpacing(4)
-        scroll = QScrollArea()
+        self.scroll = scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(self._rows_host)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setMinimumHeight(120)
-        scroll.setMaximumHeight(380)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet(SCROLLBAR_STYLE)  # 맥에서도 스크롤 막대가 계속 보이게
+        scroll.setFixedHeight(MIN_LIST_HEIGHT)
 
         self.new_btn = QPushButton("＋ 새 서명 만들기")
         menu = QMenu(self.new_btn)
@@ -87,15 +93,36 @@ class SignatureListPopup(QFrame):
         self.act_selection.setEnabled(has_selection)
         self.search.clear()
         self.refresh()
-        self.adjustSize()
-        self.move(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+        self._place(anchor)
+        self.scroll.verticalScrollBar().setValue(0)
         self.show()
         self.search.setFocus()
+
+    def _place(self, anchor: QWidget) -> None:
+        """서명 수에 맞춰 목록을 늘린다. 화면 아래 끝을 넘으면 거기까지만 늘리고 나머지는 스크롤."""
+        pos = anchor.mapToGlobal(anchor.rect().bottomLeft())
+        area = anchor.screen().availableGeometry()
+        bottom = area.bottom() - SCREEN_MARGIN
+        rows = max(MIN_LIST_HEIGHT, self._rows.sizeHint().height())
+        # 이름·삭제 버튼이 스크롤 막대에 가려 잘리지 않을 폭
+        self.scroll.setMinimumWidth(self._rows.sizeHint().width() + SCROLLBAR_WIDTH)
+        self.scroll.setFixedHeight(MIN_LIST_HEIGHT)
+        self.adjustSize()
+        chrome = self.height() - MIN_LIST_HEIGHT  # 찾기 칸과 아래 버튼이 차지하는 높이
+        # 창이 화면 아래쪽에 있어도 화면 절반 높이는 쓸 수 있게 위로 올린다.
+        room = max(bottom - pos.y(), area.height() // 2)
+        self.scroll.setFixedHeight(max(MIN_LIST_HEIGHT, min(rows, room - chrome)))
+        self.adjustSize()
+        # adjustSize 는 화면 높이의 2/3 에서 멈추므로 직접 맞춘다.
+        self.resize(self.width(), chrome + self.scroll.height())
+        x = max(area.left(), min(pos.x(), area.right() - self.width()))
+        self.move(x, max(area.top(), min(pos.y(), bottom - self.height())))
 
     def refresh(self) -> None:
         while self._rows.count():
             w = self._rows.takeAt(0).widget()
             if w is not None:
+                w.hide()
                 w.deleteLater()
         items = self.store.list(self.search.text().strip(), by_name=self.sort.currentIndex() == 1)
         if not items:
@@ -116,8 +143,8 @@ class SignatureListPopup(QFrame):
         pick.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         pick.setIcon(QIcon(_thumb(s.png)))
         pick.setIconSize(THUMB)
-        pick.setText(s.name)
-        pick.setToolTip("눌러서 PDF에 넣기")
+        pick.setText(pick.fontMetrics().elidedText(s.name, Qt.TextElideMode.ElideRight, MAX_NAME_WIDTH))
+        pick.setToolTip(f"{s.name}\n눌러서 PDF에 넣기")
         pick.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         pick.setObjectName("sigPick")
         pick.clicked.connect(lambda _c=False, i=s.id: self._choose(i))

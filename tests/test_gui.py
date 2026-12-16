@@ -9,6 +9,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 
 from conftest import color_bbox, make_guestbook, make_pdf
+from pdfsign.imaging import to_png_bytes
 from pdfsign.qtutil import pil_to_qimage
 
 # 방명록 첫 번째 서명 획의 실제 범위(이미지 픽셀): 선 굵기 9 포함 대략 x 296~704, y 136~244
@@ -505,3 +506,43 @@ def test_drawn_signature_is_saved(win, tmp_path, monkeypatch):
     assert len(win.store.list()) == 3
     assert {s.name for s in win.store.list()} == {"직접 서명 1", "홍길동", "직접 서명 2"}
     assert win.target.pending is not None
+
+
+# ---------------------------------------------------------------- 서명 목록 길이
+def test_signature_list_grows_with_signatures(win, qapp):
+    """서명이 많으면 목록이 길어지고, 화면을 넘지는 않는다."""
+    png = to_png_bytes(Image.new("RGBA", (60, 20), (0, 0, 0, 255)))
+    popup, heights = win.popup, {}
+    popup.store.add("아주 긴 이름의 서명 " * 8, png, 60, 20)
+    for total in (1, 5, 60):
+        while len(popup.store.list()) < total:
+            popup.store.add("서명", png, 60, 20)
+        win.show_signature_list()
+        qapp.processEvents()
+        heights[total] = popup.scroll.viewport().height()
+        area = popup.screen().availableGeometry()
+        assert area.contains(popup.geometry())
+        # 삭제 버튼까지 옆으로 잘리지 않는다
+        assert popup._rows_host.width() <= popup.scroll.viewport().width()
+        if total == 5:  # 다섯 개는 스크롤 없이 모두 보인다
+            assert popup.scroll.verticalScrollBar().maximum() == 0
+        if total == 60:
+            assert popup.scroll.verticalScrollBar().maximum() > 0
+            assert popup.scroll.verticalScrollBar().isVisible()
+        popup.close()
+    assert heights[1] < heights[5] < heights[60]
+
+
+def test_signature_list_usable_when_window_is_low(win, qapp):
+    """창이 화면 아래쪽에 있어도 목록이 화면 안에서 충분히 길게 열린다."""
+    png = to_png_bytes(Image.new("RGBA", (60, 20), (0, 0, 0, 255)))
+    for _ in range(30):
+        win.popup.store.add("서명", png, 60, 20)
+    area = win.screen().availableGeometry()
+    win.move(area.left(), area.bottom() - 80)
+    qapp.processEvents()
+    win.show_signature_list()
+    qapp.processEvents()
+    assert area.contains(win.popup.geometry())
+    assert win.popup.height() >= area.height() // 2 - 2
+    win.popup.close()
