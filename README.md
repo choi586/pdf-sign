@@ -9,14 +9,13 @@
 
 ## 내려받기
 
-GitHub 저장소의 **Actions → build → 가장 최근 실행 → Artifacts** 에서 받습니다.
-
-| 파일 | 대상 |
+| 컴퓨터 | 내려받기 |
 | --- | --- |
-| `PDFSign-Windows` | Windows 10/11 64비트. 압축을 풀면 `PDFSign.exe` 하나가 나오며 더블클릭으로 실행합니다. |
-| `PDFSign-macOS` | Apple Silicon 맥. 압축을 풀면 `PDFSign.app` 이 나옵니다. |
+| Windows 10/11 64비트 | [PDFSign.exe](https://github.com/choi586/pdf-sign/releases/latest/download/PDFSign.exe) — 받아서 더블클릭하면 실행됩니다. |
+| Apple Silicon 맥 (M1 이후) | [PDFSign-mac.zip](https://github.com/choi586/pdf-sign/releases/latest/download/PDFSign-mac.zip) — 압축을 풀면 `PDFSign.app` 이 나옵니다. |
 
-`v1.0.0` 처럼 `v`로 시작하는 태그를 올리면 같은 파일이 **Releases** 에도 올라갑니다.
+이전 버전은 [Releases](https://github.com/choi586/pdf-sign/releases) 에 있습니다.
+새 버전으로 바꿔도 저장해 둔 서명 목록은 그대로 남습니다.
 
 서명(코드 사이닝)이 없는 프로그램이라 처음 실행할 때 경고가 뜹니다.
 
@@ -87,6 +86,8 @@ GitHub 저장소의 **Actions → build → 가장 최근 실행 → Artifacts**
 - 네트워크 드라이브·외장 저장장치.
 
 ## 개발
+
+`v1.0.0` 처럼 `v`로 시작하는 태그를 올리면 Windows·맥 파일이 만들어져 Releases 에 올라갑니다.
 
 ```
 python -m pip install -r requirements-dev.txt
