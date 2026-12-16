@@ -693,11 +693,21 @@ class MainWindow(QMainWindow):
         k = min(150.0 / sw, 40.0 / sh, CSS_PX_TO_PT)
         size = (sw * k, sh * k)
         png = to_png_bytes(img)
-        if dlg.save_name:
-            self.store.add(dlg.save_name, png, size[0], size[1])
+        name, note = "", ""
+        if dlg.save_name is not None:
+            name = dlg.save_name or self._next_drawn_name()
+            self.store.add(name, png, size[0], size[1])
+            note = f"‘{name}’ 서명을 목록에 저장했습니다. "
         self.target.set_pending(Pending(png, pil_to_qpixmap(img), point_size=size,
-                                        label=dlg.save_name or ""))
-        self.set_status(self._idle_hint())
+                                        label=name))
+        self.set_status(note + self._idle_hint())
+
+    def _next_drawn_name(self) -> str:
+        used = {s.name for s in self.store.list()}
+        n = 1
+        while f"직접 서명 {n}" in used:
+            n += 1
+        return f"직접 서명 {n}"
 
     def on_signature_deleted(self, sig: SavedSignature) -> None:
         self._deleted = sig

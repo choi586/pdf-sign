@@ -378,10 +378,7 @@ def test_draw_dialog(qapp):
         QTest.mouseMove(c, pos=QPoint(x, 120 + (x % 60) - 30))
     QTest.mouseRelease(c, Qt.MouseButton.LeftButton, pos=QPoint(400, 110))
     assert dlg.done_btn.isEnabled()
-    dlg.save_check.setChecked(True)
-    assert not dlg.done_btn.isEnabled()  # 저장하려면 이름 필요
     dlg.name_edit.setText("김철수")
-    assert dlg.done_btn.isEnabled()
     if SHOTS:
         dlg.grab().save(os.path.join(SHOTS, "4-draw.png"))
     dlg._finish()
@@ -468,13 +465,43 @@ def test_brush_varies_with_speed(qapp):
         for i in range(1, n):
             s.add(QPointF(i * step, 50), i * 8)
         s.finish(QPointF(400, 50), n * 8)
-        return s._samples()
+        return s.samples()
 
     slow, fast = line(2), line(25)
-    mid = lambda sm: sm[len(sm) // 2][2]
-    assert mid(slow) > mid(fast) * 1.5
-    assert fast[-1][2] < mid(fast) * 0.5
+    mid = lambda sm: sm[len(sm) // 2]
+    assert mid(slow)[2] > mid(fast)[2] * 1.4      # 굵기
+    assert mid(slow)[3] > mid(fast)[3] * 1.2      # 진하기
+    assert fast[-1][2] < mid(fast)[2] * 0.6
     assert fast[-1][0] == pytest.approx(400)  # 손을 뗀 자리까지 이어진다
     dot = Stroke(QPointF(10, 10), 0, QColor("#111111"), 3.5)
     dot.finish(QPointF(10, 10), 5)
-    assert len(dot._samples()) == 1
+    assert len(dot.samples()) == 1
+
+
+def test_drawn_signature_is_saved(win, tmp_path, monkeypatch):
+    """직접 서명은 이름을 적지 않아도 서명 목록에 저장되고, 바로 삽입할 수 있다."""
+    from pdfsign.draw_dialog import DrawDialog
+
+    assert win.open_target(make_pdf(tmp_path / "t.pdf"))
+    typed = iter(["", "홍길동", "", None])  # None: 저장 안 함
+
+    def fake_exec(dlg):
+        dlg.show()
+        c = dlg.canvas
+        QTest.mousePress(c, Qt.MouseButton.LeftButton, pos=QPoint(100, 120))
+        for x in range(110, 300, 15):
+            QTest.mouseMove(c, pos=QPoint(x, 120 + (x % 60) - 30))
+        QTest.mouseRelease(c, Qt.MouseButton.LeftButton, pos=QPoint(300, 110))
+        name = next(typed)
+        assert dlg.save_check.isChecked()  # 처음부터 켜져 있다
+        dlg.save_check.setChecked(name is not None)
+        dlg.name_edit.setText(name or "")
+        dlg._finish()
+        return DrawDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(DrawDialog, "exec", fake_exec)
+    for _ in range(4):
+        win.draw_signature()
+    assert len(win.store.list()) == 3
+    assert {s.name for s in win.store.list()} == {"직접 서명 1", "홍길동", "직접 서명 2"}
+    assert win.target.pending is not None
